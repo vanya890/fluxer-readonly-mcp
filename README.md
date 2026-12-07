@@ -8,7 +8,7 @@
 
 [Русская документация](README.ru.md)
 
-The server exposes six read-oriented tools and deliberately has no message-send, edit, delete, reaction, moderation, or settings-write tools. It runs as a local STDIO process and is suitable for MCP clients such as Magpie, Claude Desktop, and other compatible hosts.
+The server exposes eight read-oriented tools and deliberately has no message-send, edit, delete, reaction, moderation, or settings-write tools. It runs as a local STDIO process and is suitable for MCP clients such as Magpie, Claude Desktop, and other compatible hosts.
 
 > This project is independent and is not affiliated with, endorsed by, or sponsored by Fluxer.
 
@@ -20,7 +20,9 @@ The server exposes six read-oriented tools and deliberately has no message-send,
 - Read channel or DM message history.
 - Fetch one message by its channel and message IDs.
 - Search indexed messages in one channel.
-- Discover the public API URL from Fluxer's `/.well-known/fluxer` document instead of constructing it locally.
+- List public archived forum threads with timestamp pagination.
+- Search active or archived public forum threads with offset pagination.
+- Discover the public API URL from Fluxer's `/.well-known/fluxer` document instead of constructing it locally; cache the validated URL briefly to avoid repeated discovery requests during paginated reads.
 - Restrict outbound requests with an explicit HTTP method and route allowlist.
 - Keep credentials outside the repository and out of process arguments.
 - Run locally over STDIO without a gateway, database, WebSocket connection, or hosted service.
@@ -35,6 +37,8 @@ The server exposes six read-oriented tools and deliberately has no message-send,
 | `fluxer_read_messages` | Read 1–100 messages, newest first by default; supports `before` and `after` |
 | `fluxer_get_message` | Read one message by channel ID and message ID |
 | `fluxer_search_messages` | Search indexed messages in one channel, returning up to 25 hits |
+| `fluxer_list_archived_threads` | List public archived forum posts, up to 100 per page; continue with the returned archive timestamp |
+| `fluxer_search_threads` | Search active or archived public forum posts, up to 25 per page; supports offsets up to 9,975 |
 
 The history tool returns a structured object rather than a top-level JSON array. It includes a message count, newest/oldest IDs, pagination hints, and a flat `messages` array with author, content, timestamps, attachment metadata, embed summaries, reactions, reply references, and pin state. This shape is designed to be easy for MCP clients and agents to inspect and summarize. Attachment files are not downloaded; only API-provided metadata and URLs are returned.
 
@@ -44,7 +48,7 @@ The server does not subscribe to live events.
 
 Read-only behavior is enforced in code, not just in tool descriptions:
 
-- `GET` is allowed only for the documented community, channel, DM, and message-read routes.
+- `GET` is allowed only for the documented community, channel, DM, message, and public forum-thread read routes.
 - `POST` is allowed only for `/search/messages`, which performs a search and does not change Fluxer data.
 - All other HTTP methods and routes are rejected before a network request is made.
 - The API base URL is taken from Fluxer discovery and validated as HTTPS on a `fluxer.com` host before the credential is sent.
@@ -187,6 +191,7 @@ The GitHub Actions workflow runs the same syntax check and unit tests across the
 - [Fluxer endpoint discovery](https://docs.fluxer.com/http-api/instance/)
 - [Fluxer authentication](https://docs.fluxer.com/authentication/)
 - [Fluxer message search](https://docs.fluxer.com/http-api/search/)
+- [Fluxer threads and forum endpoints](https://docs.fluxer.com/http-api/threads/)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 
 ## License

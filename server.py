@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import re
+import time
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlsplit
@@ -29,6 +30,8 @@ _PATTERN_GET_ROUTES = (
     re.compile(r"^/guilds/[0-9]{1,25}/channels$"),
     re.compile(r"^/channels/[0-9]{1,25}/messages$"),
     re.compile(r"^/channels/[0-9]{1,25}/messages/[0-9]{1,25}$"),
+    re.compile(r"^/channels/[0-9]{1,25}/threads/archived/public$"),
+    re.compile(r"^/channels/[0-9]{1,25}/threads/search$"),
 )
 
 
@@ -99,6 +102,8 @@ class FluxerApiClient:
     ) -> None:
         self._token_provider = token_provider
         self._transport = transport
+        self._api_base: str | None = None
+        self._api_base_expires_at = 0.0
 
     async def request(
         self,
@@ -116,20 +121,28 @@ class FluxerApiClient:
             follow_redirects=False,
             transport=self._transport,
         ) as client:
-            discovery = await client.get(f"{ORIGIN}/.well-known/fluxer")
-            if not discovery.is_success:
-                raise ValueError(
-                    f"Fluxer discovery returned HTTP {discovery.status_code}."
-                )
-
-            try:
-                api_base = validate_api_base_url(
-                    discovery.json()["endpoints"]["api_public"]
-                )
-            except (KeyError, TypeError):
-                raise ValueError(
-                    "Fluxer discovery response does not contain a valid public API URL."
-                ) from None
+            if self._api_base and time.monotonic() < self._api_base_expires_at:
+                api_base = self._api_base
+            else:
+                discovery = await client.get(f"{ORIGIN}/.well-known/fluxer")
+                if discovery.status_code == 429 and self._api_base:
+                    # Discovery is stable; reuse the last validated endpoint during throttling.
+                    api_base = self._api_base
+                elif not discovery.is_success:
+                    raise ValueError(
+                        f"Fluxer discovery returned HTTP {discovery.status_code}."
+                    )
+                else:
+                    try:
+                        api_base = validate_api_base_url(
+                            discovery.json()["endpoints"]["api_public"]
+                        )
+                    except (KeyError, TypeError):
+                        raise ValueError(
+                            "Fluxer discovery response does not contain a valid public API URL."
+                        ) from None
+                    self._api_base = api_base
+                self._api_base_expires_at = time.monotonic() + 300
 
             response = await client.request(
                 method,
@@ -323,6 +336,65 @@ async def fluxer_search_messages(
             "content": query,
             "hits_per_page": limit,
         },
+    )
+
+
+@mcp.tool(name="fluxer_list_archived_threads", annotations=READ_ONLY_ANNOTATIONS)
+async def fluxer_list_archived_threads(
+    channel_id: str,
+    limit: int = 100,
+    before: str = "",
+) -> dict:
+    """List public archived forum threads, newest archived first, with timestamp pagination."""
+    cid = validate_snowflake(channel_id)
+    if not 2 <= limit <= 100:
+        raise ValueError("Limit must be between 2 and 100.")
+    params: dict[str, Any] = {"limit": limit}
+    if before:
+        if len(before) > 64 or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})",
+            before,
+        ):
+            raise ValueError("Before must be an ISO 8601 timestamp with a timezone.")
+        params["before"] = before
+    return await api.request(
+        "GET", f"/channels/{cid}/threads/archived/public", params=params
+    )
+
+
+@mcp.tool(name="fluxer_search_threads", annotations=READ_ONLY_ANNOTATIONS)
+async def fluxer_search_threads(
+    channel_id: str,
+    name: str = "",
+    archived: bool | None = None,
+    sort_by: str = "last_message_time",
+    sort_order: str = "desc",
+    limit: int = 25,
+    offset: int = 0,
+) -> dict:
+    """Search active or archived public forum threads; supports offset pagination."""
+    cid = validate_snowflake(channel_id)
+    query = name.strip()
+    if len(query) > 100:
+        raise ValueError("Thread name query must not exceed 100 characters.")
+    if sort_by not in {"last_message_time", "archive_time", "relevance", "creation_time"}:
+        raise ValueError("Unsupported thread sort field.")
+    if sort_order not in {"asc", "desc"}:
+        raise ValueError("Sort order must be asc or desc.")
+    if not 1 <= limit <= 25:
+        raise ValueError("Limit must be between 1 and 25.")
+    if not 0 <= offset <= 9975:
+        raise ValueError("Offset must be between 0 and 9975.")
+    params: dict[str, Any] = {
+        "sort_by": sort_by, "sort_order": sort_order,
+        "limit": limit, "offset": offset,
+    }
+    if query:
+        params["name"] = query
+    if archived is not None:
+        params["archived"] = str(archived).lower()
+    return await api.request(
+        "GET", f"/channels/{cid}/threads/search", params=params
     )
 
 

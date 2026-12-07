@@ -9,6 +9,8 @@ try:
         assert_read_only_request,
         validate_api_base_url,
         validate_snowflake,
+        fluxer_list_archived_threads,
+        fluxer_search_threads,
     )
     IMPORT_ERROR = None
 except ImportError as exc:
@@ -33,6 +35,8 @@ class ReadOnlyPolicyTests(unittest.TestCase):
         assert_read_only_request("GET", "/guilds/123456789/channels")
         assert_read_only_request("GET", "/channels/123456789/messages")
         assert_read_only_request("GET", "/channels/123456789/messages/987654321")
+        assert_read_only_request("GET", "/channels/123456789/threads/archived/public")
+        assert_read_only_request("GET", "/channels/123456789/threads/search")
         assert_read_only_request("POST", "/search/messages")
 
     def test_rejects_every_mutating_method(self):
@@ -114,6 +118,30 @@ class ApiClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("Authorization", seen[0].headers)
         self.assertEqual(seen[1].headers["Authorization"], "flx_unit_test_secret")
         self.assertEqual(seen[1].url.path, "/api/v1/users/@me/guilds")
+
+    async def test_discovery_endpoint_is_cached_between_api_requests(self):
+        if IMPORT_ERROR is not None:
+            self.fail(f"Fluxer read-only server is not implemented yet: {IMPORT_ERROR}")
+        seen = []
+
+        def handler(request):
+            seen.append(request)
+            if request.url.path == "/.well-known/fluxer":
+                return httpx.Response(
+                    200,
+                    json={"endpoints": {"api_public": "https://fluxer.com/api"}},
+                )
+            return httpx.Response(200, json=[])
+
+        client = FluxerApiClient(
+            token_provider=lambda: "flx_unit_test_secret",
+            transport=httpx.MockTransport(handler),
+        )
+        await client.request("GET", "/users/@me/guilds")
+        await client.request("GET", "/users/@me/channels")
+
+        self.assertEqual(sum(r.url.path == "/.well-known/fluxer" for r in seen), 1)
+        self.assertEqual(len(seen), 3)
 
     async def test_untrusted_discovery_host_never_receives_token(self):
         if IMPORT_ERROR is not None:
@@ -218,3 +246,23 @@ class MessageNormalizationTests(unittest.TestCase):
         wrapped = normalize_message_history({"messages": [{"id": "1", "content": "hi"}]}, "123")
         self.assertEqual(wrapped["count"], 1)
         self.assertEqual(wrapped["messages"][0]["content"], "hi")
+
+
+class ForumThreadValidationTests(unittest.IsolatedAsyncioTestCase):
+    async def test_archived_thread_timestamp_requires_timezone(self):
+        if IMPORT_ERROR is not None:
+            self.fail(f"Fluxer read-only server is not implemented yet: {IMPORT_ERROR}")
+        for value in ("yesterday", "2026-12-07T10:00:00", "https://example.com"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    await fluxer_list_archived_threads("123", before=value)
+
+    async def test_thread_search_bounds_and_sort_are_validated(self):
+        if IMPORT_ERROR is not None:
+            self.fail(f"Fluxer read-only server is not implemented yet: {IMPORT_ERROR}")
+        with self.assertRaises(ValueError):
+            await fluxer_search_threads("123", limit=26)
+        with self.assertRaises(ValueError):
+            await fluxer_search_threads("123", offset=10000)
+        with self.assertRaises(ValueError):
+            await fluxer_search_threads("123", sort_by="created_at")
