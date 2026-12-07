@@ -15,3 +15,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Secure Windows token setup helper.
 - Unit tests using \`httpx.MockTransport\`.
 - English and Russian documentation.
+## [Unreleased]
+
+### Changed
+
+- Return message history as a stable structured object with normalized authors, content, timestamps, attachment metadata, embed summaries, reactions, reply references, and pagination IDs.
+- Document the message-history response shape in English and Russian.

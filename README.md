@@ -36,7 +36,9 @@ The server exposes six read-oriented tools and deliberately has no message-send,
 | `fluxer_get_message` | Read one message by channel ID and message ID |
 | `fluxer_search_messages` | Search indexed messages in one channel, returning up to 25 hits |
 
-The server returns the Fluxer API response data as JSON. It does not subscribe to live events and does not download attachment contents.
+The history tool returns a structured object rather than a top-level JSON array. It includes a message count, newest/oldest IDs, pagination hints, and a flat `messages` array with author, content, timestamps, attachment metadata, embed summaries, reactions, reply references, and pin state. This shape is designed to be easy for MCP clients and agents to inspect and summarize. Attachment files are not downloaded; only API-provided metadata and URLs are returned.
+
+The server does not subscribe to live events.
 
 ## Security model
 

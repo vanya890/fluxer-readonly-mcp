@@ -160,6 +160,90 @@ class FluxerApiClient:
             return response.json() if response.content else None
 
 
+def _message_author(author: Any) -> dict[str, Any] | None:
+    if not isinstance(author, dict):
+        return None
+    return {
+        "id": author.get("id"), "username": author.get("username"),
+        "global_name": author.get("global_name"),
+        "display_name": author.get("global_name") or author.get("username"),
+        "bot": author.get("bot", False),
+    }
+
+
+def _normalize_message(message: Any) -> dict[str, Any]:
+    """Keep useful message fields while avoiding deeply nested API payloads."""
+    if not isinstance(message, dict):
+        return {"content": str(message)}
+    attachments = []
+    for item in message.get("attachments") or []:
+        if isinstance(item, dict):
+            attachments.append({
+                "id": item.get("id"), "filename": item.get("filename"),
+                "content_type": item.get("content_type"), "size": item.get("size"),
+                "url": item.get("url"), "width": item.get("width"),
+                "height": item.get("height"),
+            })
+    embeds = []
+    for item in message.get("embeds") or []:
+        if isinstance(item, dict):
+            embeds.append({
+                "title": item.get("title"), "description": item.get("description"),
+                "url": item.get("url"), "type": item.get("type"),
+            })
+    reactions = []
+    for item in message.get("reactions") or []:
+        if isinstance(item, dict):
+            emoji = item.get("emoji") or {}
+            reactions.append({
+                "emoji": emoji.get("name") if isinstance(emoji, dict) else str(emoji),
+                "count": item.get("count", 0), "me": item.get("me", False),
+            })
+    reference = message.get("message_reference")
+    if isinstance(reference, dict):
+        reference = {
+            "message_id": reference.get("message_id"),
+            "channel_id": reference.get("channel_id"),
+            "guild_id": reference.get("guild_id"),
+        }
+    else:
+        reference = None
+    return {
+        "id": message.get("id"), "channel_id": message.get("channel_id"),
+        "guild_id": message.get("guild_id"), "timestamp": message.get("timestamp"),
+        "edited_timestamp": message.get("edited_timestamp"),
+        "author": _message_author(message.get("author")),
+        "content": message.get("content") or "", "attachments": attachments,
+        "embeds": embeds, "reactions": reactions, "reply_to": reference,
+        "pinned": message.get("pinned", False), "type": message.get("type"),
+    }
+
+
+def normalize_message_history(payload: Any, channel_id: str) -> dict[str, Any]:
+    """Return a stable object shape instead of an opaque top-level JSON array."""
+    if isinstance(payload, list):
+        raw_messages = payload
+    elif isinstance(payload, dict):
+        raw_messages = payload.get("messages")
+        if not isinstance(raw_messages, list):
+            raw_messages = payload.get("results")
+        if not isinstance(raw_messages, list):
+            raw_messages = []
+    else:
+        raw_messages = []
+    messages = [_normalize_message(item) for item in raw_messages]
+    oldest = messages[-1].get("id") if messages else None
+    newest = messages[0].get("id") if messages else None
+    return {
+        "channel_id": channel_id, "count": len(messages), "messages": messages,
+        "oldest_message_id": oldest, "newest_message_id": newest,
+        "pagination": {
+            "before": oldest, "after": newest,
+            "note": "Messages are returned newest first. Use before=oldest_message_id to load older history.",
+        },
+    }
+
+
 mcp = FastMCP("fluxer_readonly")
 api = FluxerApiClient()
 
@@ -193,8 +277,8 @@ async def fluxer_read_messages(
     limit: int = 50,
     before: str = "",
     after: str = "",
-) -> list:
-    """Read channel or DM history (1–100 messages), newest first by default."""
+) -> dict:
+    """Read history as structured messages with author, content, timestamps, attachments and pagination."""
     cid = validate_snowflake(channel_id)
     if not 1 <= limit <= 100:
         raise ValueError("Limit must be between 1 and 100.")
@@ -204,7 +288,8 @@ async def fluxer_read_messages(
         params["before"] = validate_snowflake(before)
     if after:
         params["after"] = validate_snowflake(after)
-    return await api.request("GET", f"/channels/{cid}/messages", params=params)
+    payload = await api.request("GET", f"/channels/{cid}/messages", params=params)
+    return normalize_message_history(payload, cid)
 
 
 @mcp.tool(name="fluxer_get_message", annotations=READ_ONLY_ANNOTATIONS)
