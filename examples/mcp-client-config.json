@@ -1,0 +1,17 @@
+{
+  "mcpServers": {
+    "fluxer-readonly": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "C:\\path\\to\\fluxer-readonly-mcp",
+        "python",
+        "server.py"
+      ],
+      "env": {
+        "FLUXER_TOKEN_FILE": "C:\\Users\\YOUR_USER\\.config\\magpie\\secrets\\fluxer.token"
+      }
+    }
+  }
+}
