@@ -17,6 +17,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - English and Russian documentation.
 ## [Unreleased]
 
+### Added
+
+- Read public archived forum threads with timestamp-based pagination.
+- Search active and archived public forum threads with bounded offset pagination.
+- Keep forum thread endpoints inside the explicit read-only route allowlist.
+- Cache the validated API discovery URL for five minutes and reuse it during discovery throttling.
+
 ### Changed
 
 - Return message history as a stable structured object with normalized authors, content, timestamps, attachment metadata, embed summaries, reactions, reply references, and pagination IDs.
