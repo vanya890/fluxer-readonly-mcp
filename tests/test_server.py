@@ -181,3 +181,40 @@ class ApiClientTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+class MessageNormalizationTests(unittest.TestCase):
+    def test_history_is_flat_structured_and_keeps_user_relevant_fields(self):
+        if IMPORT_ERROR is not None:
+            self.fail(f"Fluxer read-only server is not implemented yet: {IMPORT_ERROR}")
+        from server import normalize_message_history
+        payload = [{
+            "id": "900", "channel_id": "123", "guild_id": "456",
+            "timestamp": "2026-12-07T10:00:00Z", "content": "The game crashes on launch",
+            "author": {"id": "7", "username": "player", "global_name": "Player One"},
+            "attachments": [{"id": "8", "filename": "crash.log", "size": 42, "url": "https://cdn.fluxer.com/crash.log"}],
+            "embeds": [{"title": "Issue", "description": "Repro steps", "url": "https://example.com"}],
+            "reactions": [{"emoji": {"name": "👍"}, "count": 2, "me": False}],
+            "message_reference": {"message_id": "899", "channel_id": "123", "guild_id": "456"},
+            "pinned": True, "type": 0,
+        }, {"id": "899", "content": "Previous context", "author": {"username": "other"}}]
+        result = normalize_message_history(payload, "123")
+        self.assertEqual(result["channel_id"], "123")
+        self.assertEqual(result["count"], 2)
+        self.assertEqual(result["newest_message_id"], "900")
+        self.assertEqual(result["oldest_message_id"], "899")
+        first = result["messages"][0]
+        self.assertEqual(first["author"]["display_name"], "Player One")
+        self.assertEqual(first["content"], "The game crashes on launch")
+        self.assertEqual(first["attachments"][0]["filename"], "crash.log")
+        self.assertEqual(first["embeds"][0]["title"], "Issue")
+        self.assertEqual(first["reactions"][0]["count"], 2)
+        self.assertEqual(first["reply_to"]["message_id"], "899")
+        self.assertEqual(result["pagination"]["before"], "899")
+
+    def test_empty_and_wrapped_history_responses(self):
+        if IMPORT_ERROR is not None:
+            self.fail(f"Fluxer read-only server is not implemented yet: {IMPORT_ERROR}")
+        from server import normalize_message_history
+        self.assertEqual(normalize_message_history([], "123")["messages"], [])
+        wrapped = normalize_message_history({"messages": [{"id": "1", "content": "hi"}]}, "123")
+        self.assertEqual(wrapped["count"], 1)
+        self.assertEqual(wrapped["messages"][0]["content"], "hi")
